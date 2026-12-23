@@ -89,7 +89,10 @@ async def analyze(
         raise HTTPException(503, f"Vision inference failed: {type(exc).__name__}: {exc}") from exc
 
     detections = output.get("detections", [])
-    fracture_conf = max((float(d.get("fracture_conf", 0)) for d in detections), default=0)
+    if not detections:   # C2 never ran: a 0% / "Low" answer here would read as "no fracture"
+        raise HTTPException(422, "No growth plate found in this image, so no risk was estimated. "
+                                 "Try a clearer frontal or lateral knee X-ray.")
+    fracture_conf = max(float(d["fracture_conf"]) for d in detections)
     confidence_percent = round(fracture_conf * 100, 1)
     factors = scoring.build_factors(
         confidence_percent, clinical.age_years, clinical.location, clinical.medical_history
@@ -100,7 +103,7 @@ async def analyze(
     )
     factors.insert(1, Factor(
         label=f"C1 Physis Detections: {len(detections)}",
-        impact="low" if detections else "high",
+        impact="low",
     ))
     return _result(clinical, confidence_percent, overlay, "N/A", factors,
                    analysis_mode="real", metric_label="C2 Fracture Confidence",
